@@ -51,15 +51,6 @@ The verifier contract only ever sees a yes/no output and the public parameters. 
 
 Access control is a simple `immutable owner` plus role mappings, without OpenZeppelin.
 
-## Known limitations
-
-These are open design issues in the prototype:
-
-- The credential hash passed to `NullIDVerifier` is not a public signal of the circuits. The proof is therefore not cryptographically bound to the registered credential.
-- `did` is not bound to the proof or to `msg.sender`, so a valid proof could be submitted for another DID.
-- `ageCheck` compares years only, and the contract does not check the public date against `block.timestamp`.
-- Trusted setup uses a single local beacon contribution on top of the public Hermez Powers of Tau. That is fine for a demo, not for production.
-
 ## Repository structure
 
 ```
