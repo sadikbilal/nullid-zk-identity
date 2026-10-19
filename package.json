@@ -1,0 +1,22 @@
+{
+  "name": "nullid-zk-identity",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Curated public subset of NullID / ZeroTrace: zk-SNARK attribute proofs verified on Polygon",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "build:age": "bash scripts/build.sh ageCheck",
+    "build:citizen": "bash scripts/build.sh citizenCheck",
+    "build:income": "bash scripts/build.sh incomeCheck",
+    "build:member": "bash scripts/build.sh memberCheck"
+  },
+  "dependencies": {
+    "circomlib": "^2.0.5",
+    "snarkjs": "^0.7.5"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^5.0.0",
+    "hardhat": "^2.22.0"
+  }
+}
