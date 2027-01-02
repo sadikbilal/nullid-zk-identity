@@ -1,74 +1,37 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-// ─── ageCheck (pubSignals: uint[5]) ──────────────────────────────────────────
+/// Test doubles that accept or reject every proof.
+contract MockAgeVerifier {
+    bool private immutable result;
 
-contract MockAgeVerifierTrue {
+    constructor(bool _result) {
+        result = _result;
+    }
+
     function verifyProof(
-        uint[2] calldata,
-        uint[2][2] calldata,
-        uint[2] calldata,
-        uint[5] calldata
-    ) external pure returns (bool) {
-        return true;
+        uint256[2] calldata,
+        uint256[2][2] calldata,
+        uint256[2] calldata,
+        uint256[4] calldata
+    ) external view returns (bool) {
+        return result;
     }
 }
 
-contract MockAgeVerifierFalse {
-    function verifyProof(
-        uint[2] calldata,
-        uint[2][2] calldata,
-        uint[2] calldata,
-        uint[5] calldata
-    ) external pure returns (bool) {
-        return false;
+contract MockClaimVerifier {
+    bool private immutable result;
+
+    constructor(bool _result) {
+        result = _result;
     }
-}
 
-// ─── citizenCheck (pubSignals: uint[2]) ──────────────────────────────────────
-
-contract MockCitizenVerifierTrue {
     function verifyProof(
-        uint[2] calldata,
-        uint[2][2] calldata,
-        uint[2] calldata,
-        uint[2] calldata
-    ) external pure returns (bool) {
-        return true;
-    }
-}
-
-contract MockCitizenVerifierFalse {
-    function verifyProof(
-        uint[2] calldata,
-        uint[2][2] calldata,
-        uint[2] calldata,
-        uint[2] calldata
-    ) external pure returns (bool) {
-        return false;
-    }
-}
-
-// ─── memberCheck (pubSignals: uint[2]) ───────────────────────────────────────
-
-contract MockMemberVerifierTrue {
-    function verifyProof(
-        uint[2] calldata,
-        uint[2][2] calldata,
-        uint[2] calldata,
-        uint[2] calldata
-    ) external pure returns (bool) {
-        return true;
-    }
-}
-
-contract MockMemberVerifierFalse {
-    function verifyProof(
-        uint[2] calldata,
-        uint[2][2] calldata,
-        uint[2] calldata,
-        uint[2] calldata
-    ) external pure returns (bool) {
-        return false;
+        uint256[2] calldata,
+        uint256[2][2] calldata,
+        uint256[2] calldata,
+        uint256[3] calldata
+    ) external view returns (bool) {
+        return result;
     }
 }

@@ -1,19 +1,25 @@
-  pragma circom 2.0.0;
-                                                                                                                             
-  include "circomlib/circuits/comparators.circom";                                                                           
-   
-  template CitizenCheck() {                                                                                                  
-      signal input countryCode;
-      signal input requiredCountry;
-      signal output isCitizen;                                                                                               
-   
-      signal diff;                                                                                                           
-      diff <== countryCode - requiredCountry;
-                                                                                                                             
-      component isz = IsZero();
-      isz.in <== diff;                                                                                                       
-                  
-      isCitizen <== isz.out;
-  }
+pragma circom 2.1.0;
 
-  component main {public [requiredCountry]} = CitizenCheck();
+include "credential.circom";
+
+// Proves that the holder's credential is for requiredCountry.
+//
+// Public signals: [credentialHash, did, requiredCountry]
+template CitizenCheck() {
+    signal input salt;
+
+    signal input did;
+    signal input requiredCountry;
+
+    signal output credentialHash;
+
+    // Using requiredCountry as the committed value is the equality check: a credential
+    // for another country has a different hash.
+    component commitment = CredentialCommitment(2);
+    commitment.value <== requiredCountry;
+    commitment.did <== did;
+    commitment.salt <== salt;
+    credentialHash <== commitment.out;
+}
+
+component main {public [did, requiredCountry]} = CitizenCheck();

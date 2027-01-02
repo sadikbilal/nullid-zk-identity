@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  circuits:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install circom
+        run: |
+          curl -fsSL -o /usr/local/bin/circom https://github.com/iden3/circom/releases/download/v2.3.0/circom-linux-amd64
+          chmod +x /usr/local/bin/circom
+      - uses: actions/cache@v4
+        with:
+          path: pot14_final.ptau
+          key: ppot-0080-14
+      - run: npm run build:circuits
+      - name: Committed verifiers match the circuits
+        run: git diff --exit-code contracts/
+      - run: npm run test:e2e

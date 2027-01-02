@@ -5,14 +5,13 @@
   "description": "Curated public subset of NullID / ZeroTrace: zk-SNARK attribute proofs verified on Polygon",
   "scripts": {
     "compile": "hardhat compile",
-    "test": "hardhat test",
-    "build:age": "bash scripts/build.sh ageCheck",
-    "build:citizen": "bash scripts/build.sh citizenCheck",
-    "build:income": "bash scripts/build.sh incomeCheck",
-    "build:member": "bash scripts/build.sh memberCheck"
+    "test": "hardhat test test/CredentialStore.test.js test/NullIDRegistry.test.js test/NullIDVerifier.test.js",
+    "build:circuits": "bash scripts/build.sh",
+    "test:e2e": "hardhat test test/e2e/proofs.test.js"
   },
   "dependencies": {
     "circomlib": "^2.0.5",
+    "poseidon-lite": "^0.3.0",
     "snarkjs": "^0.7.5"
   },
   "devDependencies": {

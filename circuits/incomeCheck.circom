@@ -1,25 +1,38 @@
-pragma circom 2.0.0;
+pragma circom 2.1.0;
 
+include "circomlib/circuits/bitify.circom";
 include "circomlib/circuits/comparators.circom";
+include "credential.circom";
 
-// SGK gelir kanıtı: income <= maxIncome ⇒ eligible = 1
-// Sosyal yardım step 3'te kullanılır (residency + age + income).
+// Proves that the holder's monthly net income (whole TL) is at most maxIncome.
+//
+// Public signals: [credentialHash, did, maxIncome]
 template IncomeCheck() {
-    // Gizli girdi (kullanıcıdan, dışarıya sızmaz)
-    signal input income;        // aylık net gelir (TL, tamsayı)
+    signal input income;
+    signal input salt;
 
-    // Genel girdi (doğrulayıcı tarafından belirlenir)
-    signal input maxIncome;     // eşik (örn. asgari ücret TL)
+    signal input did;
+    signal input maxIncome;
 
-    // Genel çıktı (sadece evet/hayır)
-    signal output isEligible;
+    signal output credentialHash;
 
-    // 24 bit ⇒ 16,777,215 TL'ye kadar gelir taşıyabilir; asgari ücret eşikleri için yeterli.
-    component lte = LessEqThan(24);
+    // 32 bits, up to about 4.29 billion TL. Without the range checks, a very large
+    // field element could pass the comparison.
+    component incomeBits = Num2Bits(32);
+    incomeBits.in <== income;
+    component maxBits = Num2Bits(32);
+    maxBits.in <== maxIncome;
+
+    component lte = LessEqThan(32);
     lte.in[0] <== income;
     lte.in[1] <== maxIncome;
+    lte.out === 1;
 
-    isEligible <== lte.out;
+    component commitment = CredentialCommitment(3);
+    commitment.value <== income;
+    commitment.did <== did;
+    commitment.salt <== salt;
+    credentialHash <== commitment.out;
 }
 
-component main {public [maxIncome]} = IncomeCheck();
+component main {public [did, maxIncome]} = IncomeCheck();

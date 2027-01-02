@@ -1,215 +1,125 @@
 const { expect } = require("chai");
 const { ethers } = require("hardhat");
+const { time } = require("@nomicfoundation/hardhat-network-helpers");
+const { didToField } = require("../prover/prover");
 
-// ─── Yardımcı: sahte geçerli calldata oluşturucu ──────────────────────────
-function fakeProof() {
-  const pA = [0n, 0n];
-  const pB = [[0n, 0n], [0n, 0n]];
-  const pC = [0n, 0n];
-  return { pA, pB, pC };
-}
+// Contract logic with mock Groth16 verifiers. Real proofs are tested in test/e2e.
+describe("NullIDVerifier", function () {
+  const DID = ethers.id("did:nullid:testuser:001");
+  const OTHER_DID = ethers.id("did:nullid:testuser:002");
+  const CREDENTIAL = ethers.id("sample-vc-hash");
+  const POLICY = { minAge: 18n, requiredCountry: 792n, merkleRoot: 999999n, maxIncome: 30000n };
+  const PROOF = [[0n, 0n], [[0n, 0n], [0n, 0n]], [0n, 0n]];
 
-describe("NullIDVerifier — Entegrasyon Testleri", function () {
-  let ageVerifierTrue, ageVerifierFalse;
-  let citizenVerifierTrue, citizenVerifierFalse;
-  let memberVerifierTrue, memberVerifierFalse;
-  let registry, credentialStore;
-  let nullidVerifier, nullidVerifierFail;
-  let owner, stranger;
+  let store, registry, verifier, rejecting, stranger;
 
-  const USER_DID       = ethers.keccak256(ethers.toUtf8Bytes("did:nullid:testuser:001"));
-  const CRED_HASH      = ethers.keccak256(ethers.toUtf8Bytes("sample-vc-hash"));
-  const UNKNOWN_HASH   = ethers.keccak256(ethers.toUtf8Bytes("unknown-vc-hash"));
+  async function deploy(name, ...args) {
+    const contract = await ethers.deployContract(name, args);
+    await contract.waitForDeployment();
+    return contract;
+  }
 
-  // Sahte pubSignals — boyutlar kontrata göre ayarlandı
-  const agePubSignals     = [1n, 2026n, 4n, 8n, 18n];   // isAdult=1, year, month, day, minAge
-  const citizenPubSignals = [1n, 792n];                  // isCitizen=1, TR kodu
-  const memberPubSignals  = [1n, 999999n];               // isMember=1, merkleRoot
-
-  // Başarısız senaryolar (isAdult=0)
-  const agePubSignalsFail    = [0n, 2026n, 4n, 8n, 18n];
-  const citizenPubSignalsFail = [0n, 792n];
-  const memberPubSignalsFail  = [0n, 999999n];
-
-  async function deployMockVerifier(name) {
-    const factory = await ethers.getContractFactory(name);
-    const c = await factory.deploy();
-    await c.waitForDeployment();
-    return c;
+  async function deployVerifier(accepts) {
+    const age = await deploy("MockAgeVerifier", accepts);
+    const claim = await deploy("MockClaimVerifier", accepts);
+    const contract = await deploy(
+      "NullIDVerifier", age, claim, claim, claim, registry, store, POLICY
+    );
+    await registry.addVerifier(contract);
+    return contract;
   }
 
   beforeEach(async function () {
-    [owner, stranger] = await ethers.getSigners();
-
-    // Mock verifier çiftleri — her tip için true/false
-    ageVerifierTrue     = await deployMockVerifier("MockAgeVerifierTrue");
-    ageVerifierFalse    = await deployMockVerifier("MockAgeVerifierFalse");
-    citizenVerifierTrue = await deployMockVerifier("MockCitizenVerifierTrue");
-    citizenVerifierFalse= await deployMockVerifier("MockCitizenVerifierFalse");
-    memberVerifierTrue  = await deployMockVerifier("MockMemberVerifierTrue");
-    memberVerifierFalse = await deployMockVerifier("MockMemberVerifierFalse");
-
-    // CredentialStore
-    const CredentialStore = await ethers.getContractFactory("CredentialStore");
-    credentialStore = await CredentialStore.deploy();
-    await credentialStore.waitForDeployment();
-    await credentialStore.registerCredential(CRED_HASH);
-
-    // NullIDRegistry
-    const NullIDRegistry = await ethers.getContractFactory("NullIDRegistry");
-    registry = await NullIDRegistry.deploy();
-    await registry.waitForDeployment();
-
-    // NullIDVerifier — geçerli verifier'larla
-    const NullIDVerifier = await ethers.getContractFactory("NullIDVerifier");
-    nullidVerifier = await NullIDVerifier.deploy(
-      await ageVerifierTrue.getAddress(),
-      await citizenVerifierTrue.getAddress(),
-      await memberVerifierTrue.getAddress(),
-      await citizenVerifierTrue.getAddress(), // income verifier mock (same uint[2] signature)
-      await registry.getAddress(),
-      await credentialStore.getAddress()
-    );
-    await nullidVerifier.waitForDeployment();
-    // Registry'e yetki ver
-    await registry.addVerifier(await nullidVerifier.getAddress());
-
-    // NullIDVerifier — başarısız verifier'larla (geçersiz kanıt simülasyonu)
-    nullidVerifierFail = await NullIDVerifier.deploy(
-      await ageVerifierFalse.getAddress(),
-      await citizenVerifierFalse.getAddress(),
-      await memberVerifierFalse.getAddress(),
-      await citizenVerifierTrue.getAddress(), // income verifier mock (same uint[2] signature)
-      await registry.getAddress(),
-      await credentialStore.getAddress()
-    );
-    await nullidVerifierFail.waitForDeployment();
-    await registry.addVerifier(await nullidVerifierFail.getAddress());
+    [, stranger] = await ethers.getSigners();
+    store = await deploy("CredentialStore");
+    registry = await deploy("NullIDRegistry");
+    await store.registerCredential(CREDENTIAL);
+    verifier = await deployVerifier(true);
+    rejecting = await deployVerifier(false);
   });
 
-  // ─── verifyAge ────────────────────────────────────────────────────────────
+  const claims = [
+    { method: "verifyAge", claimType: "ageCheck", field: "minAge", signals: [20260408n, 18n] },
+    { method: "verifyCitizenship", claimType: "citizenCheck", field: "requiredCountry", signals: [792n] },
+    { method: "verifyMembership", claimType: "memberCheck", field: "merkleRoot", signals: [999999n] },
+    { method: "verifyIncome", claimType: "incomeCheck", field: "maxIncome", signals: [30000n] },
+  ];
 
-  describe("verifyAge", function () {
-    const { pA, pB, pC } = fakeProof();
+  for (const { method, claimType, field, signals } of claims) {
+    describe(method, function () {
+      const publicSignals = (changes = {}) => [
+        changes.credential ?? BigInt(CREDENTIAL),
+        changes.did ?? didToField(DID),
+        ...signals.slice(0, -1),
+        changes.threshold ?? signals.at(-1),
+      ];
 
-    it("geçerli ageCheck kanıtı kabul edilmeli ve kayıt oluşturulmalı", async function () {
-      await expect(
-        nullidVerifier.verifyAge(USER_DID, CRED_HASH, pA, pB, pC, agePubSignals)
-      )
-        .to.emit(nullidVerifier, "ProofVerified")
-        .withArgs(USER_DID, "ageCheck");
+      it("records a valid proof", async function () {
+        await expect(verifier[method](DID, ...PROOF, publicSignals()))
+          .to.emit(verifier, "ProofVerified")
+          .withArgs(DID, claimType);
+        expect(await registry.isVerified(DID, claimType)).to.equal(true);
+      });
 
-      expect(await registry.isVerified(USER_DID, "ageCheck")).to.be.true;
+      it("rejects an invalid proof", async function () {
+        await expect(
+          rejecting[method](DID, ...PROOF, publicSignals())
+        ).to.be.revertedWith("Invalid proof");
+      });
+
+      it("rejects a proof made for another DID", async function () {
+        await expect(
+          verifier[method](OTHER_DID, ...PROOF, publicSignals())
+        ).to.be.revertedWith("Proof is for another DID");
+      });
+
+      it("rejects a threshold that differs from the policy", async function () {
+        await expect(
+          verifier[method](DID, ...PROOF, publicSignals({ threshold: 1n }))
+        ).to.be.revertedWith("Wrong threshold");
+      });
+
+      it("rejects an unregistered credential", async function () {
+        await expect(
+          verifier[method](DID, ...PROOF, publicSignals({ credential: 123n }))
+        ).to.be.revertedWith("Credential invalid or revoked");
+      });
+
+      it("rejects a revoked credential", async function () {
+        await store.revokeCredential(CREDENTIAL);
+        await expect(
+          verifier[method](DID, ...PROOF, publicSignals())
+        ).to.be.revertedWith("Credential invalid or revoked");
+      });
+
+      it("is disabled when its policy value is zero", async function () {
+        await verifier.setPolicy({ ...POLICY, [field]: 0n });
+        await expect(
+          verifier[method](DID, ...PROOF, publicSignals({ threshold: 0n }))
+        ).to.be.revertedWith("Claim disabled");
+      });
     });
+  }
 
-    it("geçersiz kanıt reddedilmeli", async function () {
-      await expect(
-        nullidVerifierFail.verifyAge(USER_DID, CRED_HASH, pA, pB, pC, agePubSignals)
-      ).to.be.revertedWith("Invalid proof");
-    });
-
-    it("isAdult=0 (küçük yaş) reddedilmeli", async function () {
-      await expect(
-        nullidVerifier.verifyAge(USER_DID, CRED_HASH, pA, pB, pC, agePubSignalsFail)
-      ).to.be.revertedWith("Age check failed");
-    });
-
-    it("iptal edilmiş credential reddedilmeli", async function () {
-      await credentialStore.revokeCredential(CRED_HASH);
-      await expect(
-        nullidVerifier.verifyAge(USER_DID, CRED_HASH, pA, pB, pC, agePubSignals)
-      ).to.be.revertedWith("Credential invalid or revoked");
-    });
-
-    it("kayıtlı olmayan credential reddedilmeli", async function () {
-      await expect(
-        nullidVerifier.verifyAge(USER_DID, UNKNOWN_HASH, pA, pB, pC, agePubSignals)
-      ).to.be.revertedWith("Credential invalid or revoked");
-    });
+  it("rejects an age proof dated in the future", async function () {
+    const tomorrow = (await verifier.today()) + 1n;
+    await expect(
+      verifier.verifyAge(DID, ...PROOF, [BigInt(CREDENTIAL), didToField(DID), tomorrow, 18n])
+    ).to.be.revertedWith("Date in the future");
   });
 
-  // ─── verifyCitizenship ────────────────────────────────────────────────────
-
-  describe("verifyCitizenship", function () {
-    const { pA, pB, pC } = fakeProof();
-
-    it("geçerli citizenCheck kanıtı kabul edilmeli", async function () {
-      await expect(
-        nullidVerifier.verifyCitizenship(USER_DID, CRED_HASH, pA, pB, pC, citizenPubSignals)
-      )
-        .to.emit(nullidVerifier, "ProofVerified")
-        .withArgs(USER_DID, "citizenCheck");
-
-      expect(await registry.isVerified(USER_DID, "citizenCheck")).to.be.true;
-    });
-
-    it("geçersiz kanıt reddedilmeli", async function () {
-      await expect(
-        nullidVerifierFail.verifyCitizenship(USER_DID, CRED_HASH, pA, pB, pC, citizenPubSignals)
-      ).to.be.revertedWith("Invalid proof");
-    });
-
-    it("isCitizen=0 reddedilmeli", async function () {
-      await expect(
-        nullidVerifier.verifyCitizenship(USER_DID, CRED_HASH, pA, pB, pC, citizenPubSignalsFail)
-      ).to.be.revertedWith("Citizenship check failed");
-    });
-
-    it("iptal edilmiş credential reddedilmeli", async function () {
-      await credentialStore.revokeCredential(CRED_HASH);
-      await expect(
-        nullidVerifier.verifyCitizenship(USER_DID, CRED_HASH, pA, pB, pC, citizenPubSignals)
-      ).to.be.revertedWith("Credential invalid or revoked");
-    });
+  it("lets only the owner change the policy", async function () {
+    await expect(verifier.connect(stranger).setPolicy(POLICY)).to.be.revertedWith("Not owner");
   });
 
-  // ─── verifyMembership ─────────────────────────────────────────────────────
-
-  describe("verifyMembership", function () {
-    const { pA, pB, pC } = fakeProof();
-
-    it("geçerli memberCheck kanıtı kabul edilmeli", async function () {
-      await expect(
-        nullidVerifier.verifyMembership(USER_DID, CRED_HASH, pA, pB, pC, memberPubSignals)
-      )
-        .to.emit(nullidVerifier, "ProofVerified")
-        .withArgs(USER_DID, "memberCheck");
-
-      expect(await registry.isVerified(USER_DID, "memberCheck")).to.be.true;
-    });
-
-    it("geçersiz kanıt reddedilmeli", async function () {
-      await expect(
-        nullidVerifierFail.verifyMembership(USER_DID, CRED_HASH, pA, pB, pC, memberPubSignals)
-      ).to.be.revertedWith("Invalid proof");
-    });
-
-    it("isMember=0 reddedilmeli", async function () {
-      await expect(
-        nullidVerifier.verifyMembership(USER_DID, CRED_HASH, pA, pB, pC, memberPubSignalsFail)
-      ).to.be.revertedWith("Membership check failed");
-    });
-
-    it("iptal edilmiş credential reddedilmeli", async function () {
-      await credentialStore.revokeCredential(CRED_HASH);
-      await expect(
-        nullidVerifier.verifyMembership(USER_DID, CRED_HASH, pA, pB, pC, memberPubSignals)
-      ).to.be.revertedWith("Credential invalid or revoked");
-    });
+  it("computes the same DID field element as the prover", async function () {
+    expect(await verifier.didToField(DID)).to.equal(didToField(DID));
   });
 
-  // ─── Çoklu doğrulama (aynı DID, farklı claimType) ───────────────────────
-
-  describe("Çoklu doğrulama", function () {
-    const { pA, pB, pC } = fakeProof();
-
-    it("aynı DID için hem age hem citizen doğrulanabilmeli", async function () {
-      await nullidVerifier.verifyAge(USER_DID, CRED_HASH, pA, pB, pC, agePubSignals);
-      await nullidVerifier.verifyCitizenship(USER_DID, CRED_HASH, pA, pB, pC, citizenPubSignals);
-
-      expect(await registry.isVerified(USER_DID, "ageCheck")).to.be.true;
-      expect(await registry.isVerified(USER_DID, "citizenCheck")).to.be.true;
-      expect(await registry.isVerified(USER_DID, "memberCheck")).to.be.false;
-    });
+  it("computes the UTC date, including leap days and year ends", async function () {
+    for (const date of ["2096-02-29", "2096-03-01", "2099-12-31", "2100-02-28", "2100-03-01"]) {
+      await time.increaseTo(Date.parse(`${date}T23:59:00Z`) / 1000);
+      expect(await verifier.today()).to.equal(BigInt(date.replaceAll("-", "")));
+    }
   });
 });
